@@ -2,7 +2,7 @@
   position: fixed;
   top: 80px;
   right: 16px;
-  width: 360px;
+  width: 380px;
   max-height: calc(100vh - 120px);
   background: #ffffff;
   border: 1px solid #e0e0e0;
@@ -41,7 +41,8 @@
   flex: 1;
 }
 
-#aft-actions {
+#aft-actions,
+#aft-actions2 {
   display: flex;
   gap: 8px;
   margin-bottom: 10px;
@@ -66,12 +67,12 @@
   font-size: 12px;
   white-space: pre;
   overflow-x: auto;
-  line-height: 1.5;
+  line-height: 1.6;
   margin: 0;
   padding: 8px;
   background: #f8f9fa;
   border-radius: 8px;
-  max-height: 40vh;
+  max-height: 45vh;
   overflow-y: auto;
 }
 
@@ -79,11 +80,35 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 0;
+  padding: 1px 0;
+}
+
+.aft-dir-row {
+  cursor: pointer;
+  user-select: none;
+  border-radius: 4px;
+}
+
+.aft-dir-row:hover {
+  background: #eef2ff;
+}
+
+.aft-arrow {
+  display: inline-block;
+  width: 14px;
+  text-align: center;
+  font-size: 10px;
+  color: #666;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.aft-arrow-placeholder {
+  opacity: 0;
 }
 
 .aft-file-path {
-  color: #555;
+  color: #333;
   flex: 1;
   word-break: break-all;
 }
@@ -95,6 +120,7 @@
   border-radius: 4px;
   background: #fff;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 #aft-status {

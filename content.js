@@ -154,7 +154,7 @@
     return nodes;
   }
 
-  // ========== 渲染已添加的根文件夹列表（每个后面：插入目录树 | 注入 | 移除） ==========
+  // ========== 渲染根文件夹列表（每个后面：插入目录树 | 注入 | 移除） ==========
   function renderRoots() {
     rootsEl.innerHTML = '';
     if (!roots.length) return;
@@ -171,7 +171,6 @@
       name.className = 'aft-file-path';
       name.textContent = root.name;
 
-      // —— 只把当前文件夹的目录树插入输入框 ——
       const treeBtn = document.createElement('button');
       treeBtn.className = 'aft-copy-file';
       treeBtn.textContent = '插入目录树';
@@ -181,7 +180,6 @@
         await insertTreeForRoots([root], `「${root.name}」`);
       });
 
-      // —— 只注入当前文件夹的文件 ——
       const injectBtn = document.createElement('button');
       injectBtn.className = 'aft-copy-file';
       injectBtn.textContent = '注入';
@@ -194,7 +192,6 @@
         await injectFiles([root], `「${root.name}」`);
       });
 
-      // —— 从列表移除当前文件夹 ——
       const removeBtn = document.createElement('button');
       removeBtn.className = 'aft-copy-file';
       removeBtn.textContent = '移除';
@@ -217,7 +214,7 @@
     });
   }
 
-  // ========== 渲染合并树（折叠逻辑不变） ==========
+  // ========== 渲染合并树 ==========
   function renderMergedTree() {
     treeEl.textContent = '';
     if (!roots.length) {
@@ -250,7 +247,7 @@
 
       const childrenContainer = document.createElement('div');
       childrenContainer.style.display = root.collapsed ? 'none' : 'block';
-      renderInteractiveNodes(root.tree, 1, childrenContainer);
+      renderInteractiveNodes(root.tree, 1, childrenContainer, root.tree, root.name);
 
       rootRow.addEventListener('click', () => {
         root.collapsed = !root.collapsed;
@@ -265,8 +262,8 @@
     treeEl.appendChild(container);
   }
 
-  // ========== 渲染节点（目录可折叠） ==========
-  function renderInteractiveNodes(nodes, depth, parentEl) {
+  // ========== 渲染节点（内部子文件夹带三个按钮） ==========
+  function renderInteractiveNodes(nodes, depth, parentEl, parentArray, rootName) {
     nodes.forEach((node) => {
       if (node.type === 'dir') {
         if (node.collapsed === undefined) node.collapsed = depth >= 1;
@@ -274,6 +271,8 @@
         const row = document.createElement('div');
         row.className = 'aft-file-row aft-dir-row';
         row.style.paddingLeft = depth * 16 + 'px';
+        row.style.flexWrap = 'wrap';
+        row.style.alignItems = 'center';
 
         const arrow = document.createElement('span');
         arrow.className = 'aft-arrow';
@@ -284,14 +283,70 @@
         const name = document.createElement('span');
         name.className = 'aft-file-path';
         name.textContent = node.name;
+        name.style.minWidth = '60px';
 
         row.appendChild(arrow);
         row.appendChild(icon);
         row.appendChild(name);
 
+        // ---- 内部子文件夹的三个按钮 ----
+        const actions = document.createElement('span');
+        actions.style.display = 'flex';
+        actions.style.gap = '4px';
+        actions.style.flexWrap = 'wrap';
+        actions.style.marginLeft = 'auto';
+
+        const subTreeBtn = document.createElement('button');
+        subTreeBtn.className = 'aft-copy-file';
+        subTreeBtn.textContent = '插入目录树';
+        subTreeBtn.style.fontSize = '10px';
+        subTreeBtn.style.padding = '1px 4px';
+        subTreeBtn.title = '只把这个内部文件夹的目录层级插入输入框';
+        subTreeBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const label = `「${rootName}/${node.path}」`;
+          const pseudoRoot = { name: rootName + '/' + node.path, tree: node.children };
+          await insertTreeForRoots([pseudoRoot], label);
+        });
+
+        const subInjectBtn = document.createElement('button');
+        subInjectBtn.className = 'aft-copy-file';
+        subInjectBtn.textContent = '注入';
+        subInjectBtn.style.fontSize = '10px';
+        subInjectBtn.style.padding = '1px 4px';
+        subInjectBtn.style.background = '#2563eb';
+        subInjectBtn.style.color = '#fff';
+        subInjectBtn.style.borderColor = '#2563eb';
+        subInjectBtn.title = '只把这个内部文件夹的文件注入对话框';
+        subInjectBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const label = `「${rootName}/${node.path}」`;
+          const pseudoRoot = { name: rootName + '/' + node.path, tree: node.children };
+          await injectFiles([pseudoRoot], label);
+        });
+
+        const subRemoveBtn = document.createElement('button');
+        subRemoveBtn.className = 'aft-copy-file';
+        subRemoveBtn.textContent = '移除';
+        subRemoveBtn.style.fontSize = '10px';
+        subRemoveBtn.style.padding = '1px 4px';
+        subRemoveBtn.title = '从树中移除这个内部文件夹（不会删除本地文件）';
+        subRemoveBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parentArray.indexOf(node);
+          if (idx !== -1) parentArray.splice(idx, 1);
+          renderMergedTree();
+          statusEl.textContent = `已移除内部文件夹「${rootName}/${node.path}」（本地文件不受影响）。`;
+        });
+
+        actions.appendChild(subTreeBtn);
+        actions.appendChild(subInjectBtn);
+        actions.appendChild(subRemoveBtn);
+        row.appendChild(actions);
+
         const childrenContainer = document.createElement('div');
         childrenContainer.style.display = node.collapsed ? 'none' : 'block';
-        renderInteractiveNodes(node.children, depth + 1, childrenContainer);
+        renderInteractiveNodes(node.children, depth + 1, childrenContainer, node.children, rootName);
 
         row.addEventListener('click', () => {
           node.collapsed = !node.collapsed;
@@ -343,7 +398,7 @@
     });
   }
 
-  // ========== 注入指定根文件夹集合的文件 ==========
+  // ========== 注入指定根集合的文件 ==========
   async function injectFiles(rootSubset, label) {
     const adapter = getAdapter();
     const fileInput = await adapter.getFileInput();
@@ -370,7 +425,6 @@
     }
   }
 
-  // 顶部“注入全部到对话框”
   injectAllBtn.addEventListener('click', async () => {
     if (!roots.length) { statusEl.textContent = '请先添加至少一个文件夹。'; return; }
     await injectFiles(roots, '全部文件夹');
@@ -391,7 +445,7 @@
     return files;
   }
 
-  // ========== 插入指定根文件夹集合的目录树 ==========
+  // ========== 插入指定根集合的目录树 ==========
   async function insertTreeForRoots(rootSubset, label) {
     const adapter = getAdapter();
     const textInput = adapter.getTextInput();
@@ -408,7 +462,6 @@
     }
   }
 
-  // 顶部“插入目录树”（全部）
   insertTreeBtn.addEventListener('click', async () => {
     if (!roots.length) { statusEl.textContent = '请先添加文件夹。'; return; }
     await insertTreeForRoots(roots, '全部文件夹');

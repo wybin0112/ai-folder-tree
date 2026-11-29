@@ -1,0 +1,123 @@
+#aft-panel {
+  position: fixed;
+  top: 80px;
+  right: 16px;
+  width: 360px;
+  max-height: calc(100vh - 120px);
+  background: #ffffff;
+  border: 1px solid #e0e0e0;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  z-index: 999999;
+  display: flex;
+  flex-direction: column;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+}
+
+#aft-header {
+  padding: 10px 12px;
+  font-weight: 600;
+  border-bottom: 1px solid #f0f0f0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #fafafa;
+  border-radius: 12px 12px 0 0;
+}
+
+#aft-close {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  line-height: 1;
+  color: #888;
+}
+
+#aft-body {
+  padding: 10px 12px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+#aft-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.aft-btn {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #d0d0d0;
+  background: #fff;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.aft-btn:hover {
+  background: #f5f5f5;
+}
+
+#aft-tree {
+  font-family: "SF Mono", Consolas, monospace;
+  font-size: 12px;
+  white-space: pre;
+  overflow-x: auto;
+  line-height: 1.5;
+  margin: 0;
+  padding: 8px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.aft-file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.aft-file-path {
+  color: #555;
+  flex: 1;
+  word-break: break-all;
+}
+
+.aft-copy-file {
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+
+#aft-status {
+  font-size: 11px;
+  color: #888;
+  margin-top: 6px;
+}
+
+#aft-floating-btn {
+  position: fixed;
+  right: 20px;
+  bottom: 80px;
+  z-index: 999998;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: none;
+  background: #2563eb;
+  color: #fff;
+  font-size: 22px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

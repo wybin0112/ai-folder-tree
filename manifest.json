@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "AI 文件夹树加载器",
+  "version": "1.0",
+  "description": "在豆包 / DeepSeek等AI工具页面中选择本地文件夹，自动递归展示完整目录层级，方便把项目结构提供给 AI。（WANG Yanbin 自定义插件）",
+  "permissions": [],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.doubao.com/*",
+        "https://chat.deepseek.com/*",
+        "https://chatgpt.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*",
+        "https://kimi.moonshot.cn/*",
+        "https://yuanbao.tencent.com/*"
+      ],
+      "js": ["content.js"],
+      "css": ["style.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

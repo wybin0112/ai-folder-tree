@@ -154,10 +154,11 @@
     return nodes;
   }
 
-  // ========== 渲染已添加的根文件夹列表 ==========
+  // ========== 渲染已添加的根文件夹列表（每个后面带“注入”+“移除”） ==========
   function renderRoots() {
     rootsEl.innerHTML = '';
     if (!roots.length) return;
+
     roots.forEach((root, index) => {
       const row = document.createElement('div');
       row.className = 'aft-file-row';
@@ -165,28 +166,47 @@
 
       const icon = document.createElement('span');
       icon.textContent = '📁';
+
       const name = document.createElement('span');
       name.className = 'aft-file-path';
       name.textContent = root.name;
 
+      // —— 只注入这个文件夹 ——
+      const injectBtn = document.createElement('button');
+      injectBtn.className = 'aft-copy-file';
+      injectBtn.textContent = '注入';
+      injectBtn.title = '只把这个文件夹的文件注入对话框';
+      injectBtn.style.background = '#2563eb';
+      injectBtn.style.color = '#fff';
+      injectBtn.style.borderColor = '#2563eb';
+      injectBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await injectFiles([root], `「${root.name}」`);
+      });
+
+      // —— 移除这个文件夹 ——
       const removeBtn = document.createElement('button');
       removeBtn.className = 'aft-copy-file';
       removeBtn.textContent = '移除';
+      removeBtn.title = '从列表中移除这个文件夹（不会删除本地文件）';
       removeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        const removedName = root.name;
         roots.splice(index, 1);
         renderRoots();
         renderMergedTree();
+        statusEl.textContent = `已移除「${removedName}」。`;
       });
 
       row.appendChild(icon);
       row.appendChild(name);
+      row.appendChild(injectBtn);
       row.appendChild(removeBtn);
       rootsEl.appendChild(row);
     });
   }
 
-  // ========== 渲染合并树（根文件夹行也带折叠） ==========
+  // ========== 渲染合并树（折叠逻辑不变） ==========
   function renderMergedTree() {
     treeEl.textContent = '';
     if (!roots.length) {
@@ -312,29 +332,40 @@
     });
   }
 
-  // ========== 注入全部文件到对话框 ==========
-  injectAllBtn.addEventListener('click', async () => {
-    if (!roots.length) { statusEl.textContent = '请先添加至少一个文件夹。'; return; }
+  // ========== 核心：把指定根文件夹集合的文件注入对话框 ==========
+  async function injectFiles(rootSubset, label) {
     const adapter = getAdapter();
     const fileInput = await adapter.getFileInput();
-    if (!fileInput) { statusEl.textContent = '未找到文件上传入口。'; return; }
+    if (!fileInput) {
+      statusEl.textContent = '未找到文件上传入口。该平台可能不支持自动注入，请手动上传。';
+      return;
+    }
 
-    statusEl.textContent = '正在收集文件…';
-    const allFiles = await collectAllFiles(roots);
-    if (!allFiles.length) { statusEl.textContent = '没有可注入的文件。'; return; }
+    statusEl.textContent = `正在收集${label}的文件…`;
+    const allFiles = await collectAllFiles(rootSubset);
+    if (!allFiles.length) {
+      statusEl.textContent = `${label} 中没有可注入的文件。`;
+      return;
+    }
 
     const dt = new DataTransfer();
     allFiles.forEach(f => dt.items.add(f));
     try {
       fileInput.files = dt.files;
       fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-      statusEl.textContent = `已注入 ${allFiles.length} 个文件。请检查对话框附件。`;
+      statusEl.textContent = `已注入 ${allFiles.length} 个文件（${label}）。请检查对话框附件。`;
     } catch (err) {
-      statusEl.textContent = '注入失败：' + err.message;
+      statusEl.textContent = '注入失败：' + err.message + '（该平台可能限制了程序化赋值）';
     }
+  }
+
+  // 顶部“注入全部到对话框”按钮
+  injectAllBtn.addEventListener('click', async () => {
+    if (!roots.length) { statusEl.textContent = '请先添加至少一个文件夹。'; return; }
+    await injectFiles(roots, '全部文件夹');
   });
 
-  async function collectAllFiles(roots) {
+  async function collectAllFiles(rootSubset) {
     const files = [];
     async function walk(nodes) {
       for (const node of nodes) {
@@ -345,7 +376,7 @@
         }
       }
     }
-    for (const root of roots) await walk(root.tree);
+    for (const root of rootSubset) await walk(root.tree);
     return files;
   }
 

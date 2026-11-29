@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "AI 文件夹树加载器",
-  "version": "1.0",
-  "description": "在豆包 / DeepSeek等AI工具页面中选择本地文件夹，自动递归展示完整目录层级，方便把项目结构提供给 AI。（WANG Yanbin 自定义插件）",
+  "name": "AI 多文件夹树加载器",
+  "version": "1.1",
+  "description": "在主流 AI 页面中逐个选择多个本地文件夹，递归合并展示完整目录层级，纯本地处理。（WANG Yanbin 自定义插件）",
   "permissions": [],
   "content_scripts": [
     {

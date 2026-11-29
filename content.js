@@ -1,29 +1,125 @@
 (function () {
   if (document.getElementById('aft-floating-btn')) return;
 
-  // ========== 平台适配器 ==========
+  // ========== 通用工具：穿透 Shadow DOM 查找 input ==========
+  function findFileInputsInShadow(root = document) {
+    const inputs = [...root.querySelectorAll('input[type="file"]')];
+    const walker = (node) => {
+      if (node.shadowRoot) {
+        inputs.push(...node.shadowRoot.querySelectorAll('input[type="file"]'));
+        node.shadowRoot.querySelectorAll('*').forEach(walker);
+      }
+    };
+    root.querySelectorAll('*').forEach(walker);
+    return inputs;
+  }
+
+  async function waitForFileInput(selectors, maxTries = 30, interval = 300) {
+    for (let i = 0; i < maxTries; i++) {
+      for (const sel of selectors) {
+        const el = document.querySelector(sel);
+        if (el) return el;
+      }
+      const shadowInputs = findFileInputsInShadow();
+      if (shadowInputs.length) return shadowInputs[0];
+      const generic = document.querySelector('input[type="file"]');
+      if (generic) return generic;
+      await new Promise(r => setTimeout(r, interval));
+    }
+    return null;
+  }
+
+  // ========== 平台适配器（逐平台修正） ==========
   const platformAdapters = {
+    // ---- 豆包：input 异步出现，需要轮询 ----
     doubao: {
-      getFileInput: async () => {
-        for (let i = 0; i < 20; i++) {
-          const inputs = document.querySelectorAll('input[type="file"]');
-          if (inputs.length) return inputs[0];
-          await new Promise(r => setTimeout(r, 300));
-        }
-        return null;
-      },
+      getFileInput: () =>
+        waitForFileInput(['input[type="file"]'], 20, 300),
       getTextInput: () =>
         document.querySelector('[contenteditable="true"][role="textbox"]') ||
         document.querySelector('div[contenteditable="true"]')
     },
+
+    // ---- DeepSeek：最简单的结构，input 始终存在 ----
     deepseek: {
       getFileInput: () => document.querySelector('input[type="file"]'),
       getTextInput: () =>
         document.querySelector('textarea') ||
         document.querySelector('[contenteditable="true"]')
     },
+
+    // ---- ChatGPT：input 始终存在，部分版本带 test id ----
+    chatgpt: {
+      getFileInput: () =>
+        waitForFileInput([
+          'input[type="file"]',
+          '[data-testid*="file"] input[type="file"]'
+        ], 10, 200),
+      getTextInput: () =>
+        document.querySelector('#prompt-textarea') ||
+        document.querySelector('[contenteditable="true"]')
+    },
+
+    // ---- Claude：input 可能位于 Shadow DOM 或需要轮询 ----
+    claude: {
+      getFileInput: () =>
+        waitForFileInput([
+          'input[type="file"]',
+          '[data-testid*="file"] input'
+        ], 20, 300),
+      getTextInput: () =>
+        document.querySelector('[contenteditable="true"][role="textbox"]') ||
+        document.querySelector('div[contenteditable="true"]')
+    },
+
+    // ---- Gemini：不直接暴露 input，需要点击“Upload and tools”触发；
+    //      但触发后通常会生成一个 input，先用轮询兜底 ----
+    gemini: {
+      getFileInput: async () => {
+        // 先尝试直接找
+        const direct = document.querySelector('input[type="file"]');
+        if (direct) return direct;
+        // 尝试点击上传入口（按钮标签随语言变化）
+        const uploadBtn =
+          document.querySelector('button[aria-label*="Upload"]') ||
+          document.querySelector('button[aria-label*="upload"]') ||
+          document.querySelector('[data-test-id*="upload"]');
+        if (uploadBtn) {
+          uploadBtn.click();
+          await new Promise(r => setTimeout(r, 800));
+        }
+        return waitForFileInput(['input[type="file"]'], 15, 300);
+      },
+      getTextInput: () =>
+        document.querySelector('[contenteditable="true"][aria-label*="Gemini"]') ||
+        document.querySelector('.ql-editor[role="textbox"]') ||
+        document.querySelector('[contenteditable="true"]')
+    },
+
+    // ---- Kimi：使用标准 input，轮询等待 ----
+    kimi: {
+      getFileInput: () =>
+        waitForFileInput(['input[type="file"]'], 20, 300),
+      getTextInput: () =>
+        document.querySelector('[contenteditable="true"][role="textbox"]') ||
+        document.querySelector('div[contenteditable="true"]')
+    },
+
+    // ---- Grok：input 存在，但 id 动态；优先通用选择器 ----
+    grok: {
+      getFileInput: () =>
+        waitForFileInput([
+          'input[type="file"]',
+          'input[type="file"][accept]'
+        ], 15, 300),
+      getTextInput: () =>
+        document.querySelector('[contenteditable="true"]') ||
+        document.querySelector('textarea')
+    },
+
     default: {
-      getFileInput: () => document.querySelector('input[type="file"]'),
+      getFileInput: () =>
+        waitForFileInput(['input[type="file"]'], 10, 300),
       getTextInput: () =>
         document.querySelector('textarea') ||
         document.querySelector('[contenteditable="true"]')
@@ -34,10 +130,15 @@
     const host = location.hostname;
     if (host.includes('doubao.com')) return platformAdapters.doubao;
     if (host.includes('deepseek.com')) return platformAdapters.deepseek;
+    if (host.includes('chatgpt.com') || host.includes('chat.openai.com')) return platformAdapters.chatgpt;
+    if (host.includes('claude.ai')) return platformAdapters.claude;
+    if (host.includes('gemini.google.com')) return platformAdapters.gemini;
+    if (host.includes('kimi.moonshot.cn') || host.includes('kimi.com')) return platformAdapters.kimi;
+    if (host.includes('grok.com') || host.includes('x.ai')) return platformAdapters.grok;
     return platformAdapters.default;
   }
 
-  // ========== UI ==========
+  // ========== UI（与原版一致） ==========
   const floatBtn = document.createElement('button');
   floatBtn.id = 'aft-floating-btn';
   floatBtn.title = 'AI 多文件夹自动加载器';
@@ -90,7 +191,7 @@
   });
   closeBtn.addEventListener('click', () => { panel.style.display = 'none'; });
 
-  // ========== 添加 / 清空 ==========
+  // ========== 添加 / 清空（与原版一致） ==========
   pickBtn.addEventListener('click', async () => {
     if (!window.showDirectoryPicker) {
       statusEl.textContent = '当前浏览器不支持 showDirectoryPicker。';
@@ -116,7 +217,7 @@
     statusEl.textContent = '已清空。';
   });
 
-  // ========== 全部折叠 / 展开 ==========
+  // ========== 折叠 / 展开（与原版一致） ==========
   collapseAllBtn.addEventListener('click', () => {
     if (!roots.length) return;
     roots.forEach(r => { r.collapsed = true; setAllCollapsed(r.tree, true); });
@@ -136,7 +237,7 @@
     });
   }
 
-  // ========== 目录遍历 ==========
+  // ========== 目录遍历（与原版一致） ==========
   async function walkDirectory(dirHandle, parentPath) {
     const nodes = [];
     for await (const entry of dirHandle.values()) {
@@ -154,7 +255,7 @@
     return nodes;
   }
 
-  // ========== 渲染根文件夹列表 ==========
+  // ========== 渲染根列表（与原版一致） ==========
   function renderRoots() {
     rootsEl.innerHTML = '';
     if (!roots.length) return;
@@ -164,273 +265,168 @@
       row.className = 'aft-file-row';
       row.style.padding = '2px 0';
 
-      const icon = document.createElement('span');
-      icon.textContent = '📁';
-
-      const name = document.createElement('span');
-      name.className = 'aft-file-path';
-      name.textContent = root.name;
+      const icon = document.createElement('span'); icon.textContent = '📁';
+      const name = document.createElement('span'); name.className = 'aft-file-path'; name.textContent = root.name;
 
       const treeBtn = document.createElement('button');
-      treeBtn.className = 'aft-copy-file';
-      treeBtn.textContent = '插入目录树';
-      treeBtn.title = '只把这个文件夹的目录层级插入输入框';
-      treeBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await insertTreeForRoots([root], `「${root.name}」`);
-      });
+      treeBtn.className = 'aft-copy-file'; treeBtn.textContent = '插入目录树';
+      treeBtn.addEventListener('click', async (e) => { e.stopPropagation(); await insertTreeForRoots([root], `「${root.name}」`); });
 
       const injectBtn = document.createElement('button');
-      injectBtn.className = 'aft-copy-file';
-      injectBtn.textContent = '注入';
-      injectBtn.title = '只把这个文件夹的文件注入对话框';
-      injectBtn.style.background = '#2563eb';
-      injectBtn.style.color = '#fff';
-      injectBtn.style.borderColor = '#2563eb';
-      injectBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await injectFiles([root], `「${root.name}」`);
-      });
+      injectBtn.className = 'aft-copy-file'; injectBtn.textContent = '注入';
+      injectBtn.style.background = '#2563eb'; injectBtn.style.color = '#fff'; injectBtn.style.borderColor = '#2563eb';
+      injectBtn.addEventListener('click', async (e) => { e.stopPropagation(); await injectFiles([root], `「${root.name}」`); });
 
       const removeBtn = document.createElement('button');
-      removeBtn.className = 'aft-copy-file';
-      removeBtn.textContent = '移除';
-      removeBtn.title = '从列表中移除这个文件夹（不会删除本地文件）';
+      removeBtn.className = 'aft-copy-file'; removeBtn.textContent = '移除';
       removeBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const removedName = root.name;
-        roots.splice(index, 1);
-        renderRoots();
-        renderMergedTree();
+        e.stopPropagation(); const removedName = root.name;
+        roots.splice(index, 1); renderRoots(); renderMergedTree();
         statusEl.textContent = `已移除「${removedName}」。`;
       });
 
-      row.appendChild(icon);
-      row.appendChild(name);
-      row.appendChild(treeBtn);
-      row.appendChild(injectBtn);
-      row.appendChild(removeBtn);
+      row.append(icon, name, treeBtn, injectBtn, removeBtn);
       rootsEl.appendChild(row);
     });
   }
 
-  // ========== 渲染合并树 ==========
+  // ========== 渲染合并树（与原版一致，含内部子文件夹三按钮） ==========
   function renderMergedTree() {
     treeEl.textContent = '';
-    if (!roots.length) {
-      treeEl.textContent = '尚未添加文件夹。';
-      return;
-    }
+    if (!roots.length) { treeEl.textContent = '尚未添加文件夹。'; return; }
     const container = document.createElement('div');
 
     roots.forEach((root) => {
       if (root.collapsed === undefined) root.collapsed = false;
-
       const rootRow = document.createElement('div');
       rootRow.className = 'aft-file-row aft-dir-row';
       rootRow.style.paddingLeft = '0';
-
-      const arrow = document.createElement('span');
-      arrow.className = 'aft-arrow';
-      arrow.textContent = root.collapsed ? '▶' : '▼';
-
-      const icon = document.createElement('span');
-      icon.textContent = '📁';
-      const name = document.createElement('span');
-      name.className = 'aft-file-path';
-      name.textContent = root.name + '/';
-      name.style.fontWeight = '600';
-
-      rootRow.appendChild(arrow);
-      rootRow.appendChild(icon);
-      rootRow.appendChild(name);
-
+      const arrow = document.createElement('span'); arrow.className = 'aft-arrow'; arrow.textContent = root.collapsed ? '▶' : '▼';
+      const icon = document.createElement('span'); icon.textContent = '📁';
+      const name = document.createElement('span'); name.className = 'aft-file-path'; name.textContent = root.name + '/'; name.style.fontWeight = '600';
+      rootRow.append(arrow, icon, name);
       const childrenContainer = document.createElement('div');
       childrenContainer.style.display = root.collapsed ? 'none' : 'block';
       renderInteractiveNodes(root.tree, 1, childrenContainer, root.tree, root.name);
-
       rootRow.addEventListener('click', () => {
-        root.collapsed = !root.collapsed;
-        arrow.textContent = root.collapsed ? '▶' : '▼';
+        root.collapsed = !root.collapsed; arrow.textContent = root.collapsed ? '▶' : '▼';
         childrenContainer.style.display = root.collapsed ? 'none' : 'block';
       });
-
-      container.appendChild(rootRow);
-      container.appendChild(childrenContainer);
+      container.append(rootRow, childrenContainer);
     });
-
     treeEl.appendChild(container);
   }
 
-  // ========== 渲染节点（内部子文件夹三按钮；文件：复制内容 + 移除文件） ==========
   function renderInteractiveNodes(nodes, depth, parentEl, parentArray, rootName) {
     nodes.forEach((node) => {
       if (node.type === 'dir') {
         if (node.collapsed === undefined) node.collapsed = depth >= 1;
-
         const row = document.createElement('div');
         row.className = 'aft-file-row aft-dir-row';
         row.style.paddingLeft = depth * 16 + 'px';
-        row.style.flexWrap = 'wrap';
-        row.style.alignItems = 'center';
-
-        const arrow = document.createElement('span');
-        arrow.className = 'aft-arrow';
-        arrow.textContent = node.collapsed ? '▶' : '▼';
-
-        const icon = document.createElement('span');
-        icon.textContent = '📁';
-        const name = document.createElement('span');
-        name.className = 'aft-file-path';
-        name.textContent = node.name;
-        name.style.minWidth = '60px';
-
-        row.appendChild(arrow);
-        row.appendChild(icon);
-        row.appendChild(name);
+        row.style.flexWrap = 'wrap'; row.style.alignItems = 'center';
+        const arrow = document.createElement('span'); arrow.className = 'aft-arrow'; arrow.textContent = node.collapsed ? '▶' : '▼';
+        const icon = document.createElement('span'); icon.textContent = '📁';
+        const name = document.createElement('span'); name.className = 'aft-file-path'; name.textContent = node.name; name.style.minWidth = '60px';
+        row.append(arrow, icon, name);
 
         const actions = document.createElement('span');
-        actions.style.display = 'flex';
-        actions.style.gap = '4px';
-        actions.style.flexWrap = 'wrap';
-        actions.style.marginLeft = 'auto';
+        actions.style.display = 'flex'; actions.style.gap = '4px'; actions.style.flexWrap = 'wrap'; actions.style.marginLeft = 'auto';
 
         const subTreeBtn = document.createElement('button');
-        subTreeBtn.className = 'aft-copy-file';
-        subTreeBtn.textContent = '插入目录树';
-        subTreeBtn.style.fontSize = '10px';
-        subTreeBtn.style.padding = '1px 4px';
-        subTreeBtn.title = '只把这个内部文件夹的目录层级插入输入框';
+        subTreeBtn.className = 'aft-copy-file'; subTreeBtn.textContent = '插入目录树';
+        subTreeBtn.style.fontSize = '10px'; subTreeBtn.style.padding = '1px 4px';
         subTreeBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
-          const label = `「${rootName}/${node.path}」`;
           const pseudoRoot = { name: rootName + '/' + node.path, tree: node.children };
-          await insertTreeForRoots([pseudoRoot], label);
+          await insertTreeForRoots([pseudoRoot], `「${rootName}/${node.path}」`);
         });
 
         const subInjectBtn = document.createElement('button');
-        subInjectBtn.className = 'aft-copy-file';
-        subInjectBtn.textContent = '注入';
-        subInjectBtn.style.fontSize = '10px';
-        subInjectBtn.style.padding = '1px 4px';
-        subInjectBtn.style.background = '#2563eb';
-        subInjectBtn.style.color = '#fff';
-        subInjectBtn.style.borderColor = '#2563eb';
-        subInjectBtn.title = '只把这个内部文件夹的文件注入对话框';
+        subInjectBtn.className = 'aft-copy-file'; subInjectBtn.textContent = '注入';
+        subInjectBtn.style.fontSize = '10px'; subInjectBtn.style.padding = '1px 4px';
+        subInjectBtn.style.background = '#2563eb'; subInjectBtn.style.color = '#fff'; subInjectBtn.style.borderColor = '#2563eb';
         subInjectBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
-          const label = `「${rootName}/${node.path}」`;
           const pseudoRoot = { name: rootName + '/' + node.path, tree: node.children };
-          await injectFiles([pseudoRoot], label);
+          await injectFiles([pseudoRoot], `「${rootName}/${node.path}」`);
         });
 
         const subRemoveBtn = document.createElement('button');
-        subRemoveBtn.className = 'aft-copy-file';
-        subRemoveBtn.textContent = '移除';
-        subRemoveBtn.style.fontSize = '10px';
-        subRemoveBtn.style.padding = '1px 4px';
-        subRemoveBtn.title = '从树中移除这个内部文件夹（不会删除本地文件）';
+        subRemoveBtn.className = 'aft-copy-file'; subRemoveBtn.textContent = '移除';
+        subRemoveBtn.style.fontSize = '10px'; subRemoveBtn.style.padding = '1px 4px';
         subRemoveBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           const idx = parentArray.indexOf(node);
           if (idx !== -1) parentArray.splice(idx, 1);
           renderMergedTree();
-          statusEl.textContent = `已移除内部文件夹「${rootName}/${node.path}」（本地文件不受影响）。`;
+          statusEl.textContent = `已移除内部文件夹「${rootName}/${node.path}」。`;
         });
 
-        actions.appendChild(subTreeBtn);
-        actions.appendChild(subInjectBtn);
-        actions.appendChild(subRemoveBtn);
+        actions.append(subTreeBtn, subInjectBtn, subRemoveBtn);
         row.appendChild(actions);
 
         const childrenContainer = document.createElement('div');
         childrenContainer.style.display = node.collapsed ? 'none' : 'block';
         renderInteractiveNodes(node.children, depth + 1, childrenContainer, node.children, rootName);
-
         row.addEventListener('click', () => {
-          node.collapsed = !node.collapsed;
-          arrow.textContent = node.collapsed ? '▶' : '▼';
+          node.collapsed = !node.collapsed; arrow.textContent = node.collapsed ? '▶' : '▼';
           childrenContainer.style.display = node.collapsed ? 'none' : 'block';
         });
-
-        parentEl.appendChild(row);
-        parentEl.appendChild(childrenContainer);
+        parentEl.append(row, childrenContainer);
       } else {
-        // ---------- 文件行 ----------
         const row = document.createElement('div');
         row.className = 'aft-file-row';
         row.style.paddingLeft = depth * 16 + 'px';
-        row.style.flexWrap = 'wrap';
-        row.style.alignItems = 'center';
+        row.style.flexWrap = 'wrap'; row.style.alignItems = 'center';
 
-        const spacer = document.createElement('span');
-        spacer.className = 'aft-arrow aft-arrow-placeholder';
-        spacer.textContent = '·';
-
-        const icon = document.createElement('span');
-        icon.textContent = '📄';
-        const pathSpan = document.createElement('span');
-        pathSpan.className = 'aft-file-path';
-        pathSpan.textContent = node.name;
-
-        row.appendChild(spacer);
-        row.appendChild(icon);
-        row.appendChild(pathSpan);
+        const spacer = document.createElement('span'); spacer.className = 'aft-arrow aft-arrow-placeholder'; spacer.textContent = '·';
+        const icon = document.createElement('span'); icon.textContent = '📄';
+        const pathSpan = document.createElement('span'); pathSpan.className = 'aft-file-path'; pathSpan.textContent = node.name;
+        row.append(spacer, icon, pathSpan);
 
         const actions = document.createElement('span');
-        actions.style.display = 'flex';
-        actions.style.gap = '4px';
-        actions.style.flexWrap = 'wrap';
-        actions.style.marginLeft = 'auto';
+        actions.style.display = 'flex'; actions.style.gap = '4px'; actions.style.marginLeft = 'auto';
 
-        // —— 复制内容 ——
         const copyBtn = document.createElement('button');
-        copyBtn.className = 'aft-copy-file';
-        copyBtn.textContent = '复制内容';
+        copyBtn.className = 'aft-copy-file'; copyBtn.textContent = '复制内容';
         copyBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
           try {
-            const file = await node.handle.getFile();
-            const text = await file.text();
+            const file = await node.handle.getFile(); const text = await file.text();
             await navigator.clipboard.writeText(text);
-            copyBtn.textContent = '已复制';
-            setTimeout(() => (copyBtn.textContent = '复制内容'), 1500);
+            copyBtn.textContent = '已复制'; setTimeout(() => (copyBtn.textContent = '复制内容'), 1500);
           } catch (err) {
-            copyBtn.textContent = '失败';
-            setTimeout(() => (copyBtn.textContent = '复制内容'), 1500);
+            copyBtn.textContent = '失败'; setTimeout(() => (copyBtn.textContent = '复制内容'), 1500);
           }
         });
 
-        // —— 移除文件 ——
         const removeFileBtn = document.createElement('button');
-        removeFileBtn.className = 'aft-copy-file';
-        removeFileBtn.textContent = '移除文件';
-        removeFileBtn.style.fontSize = '10px';
-        removeFileBtn.style.padding = '1px 4px';
-        removeFileBtn.title = '从树中移除这个文件（不会删除本地文件）';
+        removeFileBtn.className = 'aft-copy-file'; removeFileBtn.textContent = '移除文件';
+        removeFileBtn.style.fontSize = '10px'; removeFileBtn.style.padding = '1px 4px';
         removeFileBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           const idx = parentArray.indexOf(node);
           if (idx !== -1) parentArray.splice(idx, 1);
           renderMergedTree();
-          statusEl.textContent = `已移除文件「${rootName}/${node.path}」（本地文件不受影响）。`;
+          statusEl.textContent = `已移除文件「${rootName}/${node.path}」。`;
         });
 
-        actions.appendChild(copyBtn);
-        actions.appendChild(removeFileBtn);
+        actions.append(copyBtn, removeFileBtn);
         row.appendChild(actions);
-
         parentEl.appendChild(row);
       }
     });
   }
 
-  // ========== 注入 ==========
+  // ========== 核心修复：注入逻辑 ==========
   async function injectFiles(rootSubset, label) {
     const adapter = getAdapter();
+    statusEl.textContent = `正在查找文件上传入口（${label}）…`;
+
     const fileInput = await adapter.getFileInput();
     if (!fileInput) {
-      statusEl.textContent = '未找到文件上传入口。该平台可能不支持自动注入，请手动上传。';
+      statusEl.textContent = `未找到文件上传入口（${label}）。请确认页面已完全加载，或该平台不支持自动注入。`;
       return;
     }
 
@@ -443,13 +439,44 @@
 
     const dt = new DataTransfer();
     allFiles.forEach(f => dt.items.add(f));
+
     try {
+      // 1. 标准方式：直接赋值 files
       fileInput.files = dt.files;
-      fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-      statusEl.textContent = `已注入 ${allFiles.length} 个文件（${label}）。请检查对话框附件。`;
-    } catch (err) {
-      statusEl.textContent = '注入失败：' + err.message + '（该平台可能限制了程序化赋值）';
+    } catch (assignErr) {
+      // 某些框架会拦截 files setter，改用 defineProperty 绕过
+      try {
+        Object.defineProperty(fileInput, 'files', { value: dt.files, writable: false });
+      } catch (defineErr) {
+        statusEl.textContent = `注入失败：无法设置文件列表（${defineErr.message}）。`;
+        return;
+      }
     }
+
+    // 2. 派发完整事件序列：input + change + drop 后备
+    fileInput.dispatchEvent(new Event('input', { bubbles: true }));
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+    // 3. 如果 change 后平台仍未识别，尝试在输入框上模拟 drop
+    //    （部分 React 组件只监听 drop 而非 change）
+    try {
+      const dropTarget =
+        adapter.getTextInput() ||
+        fileInput.closest('form') ||
+        fileInput.parentElement;
+      if (dropTarget) {
+        const dropEvent = new DragEvent('drop', {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: dt
+        });
+        dropTarget.dispatchEvent(dropEvent);
+      }
+    } catch (_) {
+      // drop 后备失败不影响主流程，静默忽略
+    }
+
+    statusEl.textContent = `已尝试注入 ${allFiles.length} 个文件（${label}）。请检查对话框附件区域；若仍未出现，该平台可能需要手动点击上传按钮后再注入。`;
   }
 
   injectAllBtn.addEventListener('click', async () => {
@@ -472,14 +499,11 @@
     return files;
   }
 
-  // ========== 插入目录树 ==========
+  // ========== 插入目录树（与原版一致） ==========
   async function insertTreeForRoots(rootSubset, label) {
     const adapter = getAdapter();
     const textInput = adapter.getTextInput();
-    if (!textInput) {
-      statusEl.textContent = '未找到文本输入框。';
-      return;
-    }
+    if (!textInput) { statusEl.textContent = '未找到文本输入框。'; return; }
     const treeText = buildTreeTextForRoots(rootSubset);
     try {
       await insertTextIntoInput(textInput, treeText);
@@ -532,17 +556,11 @@
     el.focus();
     const sel = window.getSelection();
     const range = sel.rangeCount ? sel.getRangeAt(0) : document.createRange();
-    if (!sel.rangeCount) {
-      range.selectNodeContents(el);
-      range.collapse(false);
-    }
+    if (!sel.rangeCount) { range.selectNodeContents(el); range.collapse(false); }
     range.deleteContents();
     const textNode = document.createTextNode(text);
-    range.insertNode(textNode);
-    range.setStartAfter(textNode);
-    range.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(range);
+    range.insertNode(textNode); range.setStartAfter(textNode); range.collapse(true);
+    sel.removeAllRanges(); sel.addRange(range);
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }
 })();

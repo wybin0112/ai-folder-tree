@@ -154,7 +154,7 @@
     return nodes;
   }
 
-  // ========== 渲染根文件夹列表（每个后面：插入目录树 | 注入 | 移除） ==========
+  // ========== 渲染根文件夹列表 ==========
   function renderRoots() {
     rootsEl.innerHTML = '';
     if (!roots.length) return;
@@ -262,7 +262,7 @@
     treeEl.appendChild(container);
   }
 
-  // ========== 渲染节点（内部子文件夹带三个按钮） ==========
+  // ========== 渲染节点（内部子文件夹三按钮；文件：复制内容 + 移除文件） ==========
   function renderInteractiveNodes(nodes, depth, parentEl, parentArray, rootName) {
     nodes.forEach((node) => {
       if (node.type === 'dir') {
@@ -289,7 +289,6 @@
         row.appendChild(icon);
         row.appendChild(name);
 
-        // ---- 内部子文件夹的三个按钮 ----
         const actions = document.createElement('span');
         actions.style.display = 'flex';
         actions.style.gap = '4px';
@@ -357,9 +356,12 @@
         parentEl.appendChild(row);
         parentEl.appendChild(childrenContainer);
       } else {
+        // ---------- 文件行 ----------
         const row = document.createElement('div');
         row.className = 'aft-file-row';
         row.style.paddingLeft = depth * 16 + 'px';
+        row.style.flexWrap = 'wrap';
+        row.style.alignItems = 'center';
 
         const spacer = document.createElement('span');
         spacer.className = 'aft-arrow aft-arrow-placeholder';
@@ -375,6 +377,13 @@
         row.appendChild(icon);
         row.appendChild(pathSpan);
 
+        const actions = document.createElement('span');
+        actions.style.display = 'flex';
+        actions.style.gap = '4px';
+        actions.style.flexWrap = 'wrap';
+        actions.style.marginLeft = 'auto';
+
+        // —— 复制内容 ——
         const copyBtn = document.createElement('button');
         copyBtn.className = 'aft-copy-file';
         copyBtn.textContent = '复制内容';
@@ -391,14 +400,32 @@
             setTimeout(() => (copyBtn.textContent = '复制内容'), 1500);
           }
         });
-        row.appendChild(copyBtn);
+
+        // —— 移除文件 ——
+        const removeFileBtn = document.createElement('button');
+        removeFileBtn.className = 'aft-copy-file';
+        removeFileBtn.textContent = '移除文件';
+        removeFileBtn.style.fontSize = '10px';
+        removeFileBtn.style.padding = '1px 4px';
+        removeFileBtn.title = '从树中移除这个文件（不会删除本地文件）';
+        removeFileBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parentArray.indexOf(node);
+          if (idx !== -1) parentArray.splice(idx, 1);
+          renderMergedTree();
+          statusEl.textContent = `已移除文件「${rootName}/${node.path}」（本地文件不受影响）。`;
+        });
+
+        actions.appendChild(copyBtn);
+        actions.appendChild(removeFileBtn);
+        row.appendChild(actions);
 
         parentEl.appendChild(row);
       }
     });
   }
 
-  // ========== 注入指定根集合的文件 ==========
+  // ========== 注入 ==========
   async function injectFiles(rootSubset, label) {
     const adapter = getAdapter();
     const fileInput = await adapter.getFileInput();
@@ -445,7 +472,7 @@
     return files;
   }
 
-  // ========== 插入指定根集合的目录树 ==========
+  // ========== 插入目录树 ==========
   async function insertTreeForRoots(rootSubset, label) {
     const adapter = getAdapter();
     const textInput = adapter.getTextInput();

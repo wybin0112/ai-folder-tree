@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI 多文件夹自动加载器",
-  "version": "1.4",
+  "version": "1.5",
   "description": "在主流 AI 页面中加载多个本地文件夹，程序化注入文件到对话框，并插入目录树，纯本地处理。（WANG Yanbin 自定义插件）",
   "permissions": [],
   "content_scripts": [
